@@ -38,9 +38,7 @@ namespace EnhancedStreamChat.Chat
                 if (!this._mainFont) {
                     return null;
                 }
-                if (this._mainFont.material.shader != BeatSaberUtils.TMPNoGlowFontShader) {
-                    this._mainFont.material.shader = BeatSaberUtils.TMPNoGlowFontShader;
-                }
+                SetNoGlowShader(this._mainFont);
                 return this._mainFont;
             }
             private set => this._mainFont = value;
@@ -52,9 +50,7 @@ namespace EnhancedStreamChat.Chat
             get
             {
                 foreach (var font in this._fallbackFonts) {
-                    if (font.material.shader != BeatSaberUtils.TMPNoGlowFontShader) {
-                        font.material.shader = BeatSaberUtils.TMPNoGlowFontShader;
-                    }
+                    SetNoGlowShader(font);
                 }
                 return this._fallbackFonts;
             }
@@ -68,7 +64,7 @@ namespace EnhancedStreamChat.Chat
         public IEnumerator CreateChatFont()
         {
             this.IsInitialized = false;
-            yield return new WaitWhile(() => BeatSaberUtils.TMPNoGlowFontShader == null);
+            yield return WaitUntilWithWarning(() => BeatSaberUtils.TMPNoGlowFontShader != null, "the TMP no-glow shader (BeatSaberUI.MainTextFont is still null)");
             if (this.MainFont != null) {
                 GameObject.Destroy(this.MainFont);
             }
@@ -95,19 +91,22 @@ namespace EnhancedStreamChat.Chat
                 using (var fs = File.OpenRead(filename)) {
                     bundle = AssetBundle.LoadFromStream(fs);
                 }
+                if (bundle == null) {
+                    Logger.Error($"Font setup: font bundle '{Path.GetFileName(filename)}' could not be loaded");
+                }
                 if (bundle != null) {
                     break;
                 }
             }
             if (bundle != null) {
                 foreach (var bundleItem in bundle.GetAllAssetNames()) {
-                    asset = bundle.LoadAsset<TMP_FontAsset>(Path.GetFileNameWithoutExtension(bundleItem));
+                    asset = PrepareBundledFont(bundle.LoadAsset<TMP_FontAsset>(Path.GetFileNameWithoutExtension(bundleItem)));
                     if (asset != null) {
                         this.MainFont = asset;
-                        bundle.Unload(false);
                         break;
                     }
                 }
+                bundle.Unload(false);
             }
             if (this.MainFont == null) {
                 foreach (var fontFile in Directory.EnumerateFiles(FontPath, "*", SearchOption.TopDirectoryOnly)) {
@@ -128,7 +127,7 @@ namespace EnhancedStreamChat.Chat
                 }
             }
             if (this.MainFont == null) {
-                yield return new WaitWhile(() => !FontManager.IsInitialized);
+                yield return WaitUntilWithWarning(() => FontManager.IsInitialized, "BSML FontManager to initialize");
                 if (FontManager.TryGetTMPFontByFamily(fontName, out asset)) {
                     asset.ReadFontAssetDefinition();
                     asset.material.shader = BeatSaberUtils.TMPNoGlowFontShader;
@@ -137,9 +136,14 @@ namespace EnhancedStreamChat.Chat
                 else {
                     Logger.Error($"Could not find font {fontName}! Falling back to Segoe UI");
                     fontName = "Segoe UI";
-                    _ = FontManager.TryGetTMPFontByFamily(fontName, out asset);
-                    asset.ReadFontAssetDefinition();
-                    this.MainFont = asset;
+                    if (FontManager.TryGetTMPFontByFamily(fontName, out asset)) {
+                        asset.ReadFontAssetDefinition();
+                        this.MainFont = asset;
+                    }
+                    else {
+                        Logger.Error("Could not find Segoe UI either, using the game's UI font");
+                        this.MainFont = BeatSaberUI.MainTextFont;
+                    }
                 }
             }
             this._fallbackFonts.Clear();
@@ -151,7 +155,7 @@ namespace EnhancedStreamChat.Chat
                     continue;
                 }
                 foreach (var bundleItem in bundle.GetAllAssetNames()) {
-                    asset = bundle.LoadAsset<TMP_FontAsset>(Path.GetFileNameWithoutExtension(bundleItem));
+                    asset = PrepareBundledFont(bundle.LoadAsset<TMP_FontAsset>(Path.GetFileNameWithoutExtension(bundleItem)));
                     if (asset != null) {
                         this._fallbackFonts.Add(asset);
                     }
@@ -162,17 +166,88 @@ namespace EnhancedStreamChat.Chat
                 if (Path.GetFileNameWithoutExtension(osFontPath).ToLower() != "meiryo") {
                     continue;
                 }
-                var meiryo = new Font(osFontPath)
-                {
-                    name = Path.GetFileNameWithoutExtension(osFontPath)
-                };
-                asset = TMP_FontAsset.CreateFontAsset(meiryo);
-                this._fallbackFonts.Add(asset);
+                try {
+                    var meiryo = new Font(osFontPath)
+                    {
+                        name = Path.GetFileNameWithoutExtension(osFontPath)
+                    };
+                    asset = TMP_FontAsset.CreateFontAsset(meiryo);
+                    if (asset != null) {
+                        this._fallbackFonts.Add(asset);
+                    }
+                }
+                catch (Exception e) {
+                    Logger.Error(e);
+                }
             }
             if (this.MainFont != null) {
                 this.FontInfo = new EnhancedFontInfo(this.MainFont);
             }
+            Logger.Info($"Chat font: '{(this.MainFont != null ? this.MainFont.name : "<none>")}' with {this._fallbackFonts.Count} fallback font(s)");
             this.IsInitialized = true;
+        }
+
+        private static void SetNoGlowShader(TMP_FontAsset font)
+        {
+            var shader = BeatSaberUtils.TMPNoGlowFontShader;
+            if (font == null || font.material == null || shader == null) {
+                return;
+            }
+            if (font.material.shader != shader) {
+                font.material.shader = shader;
+            }
+        }
+
+        /// <summary>
+        /// Font assets in the bundles were built with an older TextMeshPro. Since Unity 6 (Beat Saber 1.46) their
+        /// material reference does not deserialize anymore, so rebuild it from the atlas texture. Returns null when the
+        /// asset is unusable, so the caller falls back to another font instead of failing the whole font setup.
+        /// </summary>
+        private static TMP_FontAsset PrepareBundledFont(TMP_FontAsset font)
+        {
+            if (font == null) {
+                return null;
+            }
+            try {
+                if (font.material == null) {
+                    var atlas = font.atlasTexture;
+                    if (atlas == null) {
+                        Logger.Error($"Font setup: bundled font '{font.name}' has neither a material nor an atlas texture, ignoring it");
+                        return null;
+                    }
+                    var material = new Material(BeatSaberUtils.TMPNoGlowFontShader);
+                    material.SetTexture(ShaderUtilities.ID_MainTex, atlas);
+                    material.SetFloat(ShaderUtilities.ID_TextureWidth, font.atlasWidth);
+                    material.SetFloat(ShaderUtilities.ID_TextureHeight, font.atlasHeight);
+                    material.SetFloat(ShaderUtilities.ID_GradientScale, font.atlasPadding + 1);
+                    font.material = material;
+                }
+                font.ReadFontAssetDefinition();
+                var characterCount = font.characterLookupTable?.Count ?? 0;
+                if (characterCount == 0) {
+                    Logger.Error($"Font setup: bundled font '{font.name}' has no characters, ignoring it");
+                    return null;
+                }
+                return font;
+            }
+            catch (Exception e) {
+                Logger.Error($"Font setup: bundled font '{font.name}' could not be used, ignoring it");
+                Logger.Error(e);
+                return null;
+            }
+        }
+
+        private static IEnumerator WaitUntilWithWarning(Func<bool> condition, string waitingFor)
+        {
+            var startTime = Time.realtimeSinceStartup;
+            var warned = false;
+            while (!condition()) {
+                if (!warned && Time.realtimeSinceStartup - startTime > 15f) {
+                    Logger.Error($"Font setup: still waiting for {waitingFor} after 15s; chat will not appear until this completes");
+                    warned = true;
+                }
+                yield return null;
+            }
         }
     }
 }

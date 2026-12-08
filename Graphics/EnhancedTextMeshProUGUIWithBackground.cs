@@ -186,7 +186,7 @@ namespace EnhancedStreamChat.Graphics
             {
                 base.Reinitialize(msg);
                 msg.Text.autoSizeTextContainer = false;
-                msg.SubText.enableWordWrapping = true;
+                msg.SubText.textWrappingMode = TMPro.TextWrappingModes.Normal;
                 msg.SubText.autoSizeTextContainer = false;
                 (msg.transform as RectTransform).pivot = new Vector2(0.5f, 0);
             }

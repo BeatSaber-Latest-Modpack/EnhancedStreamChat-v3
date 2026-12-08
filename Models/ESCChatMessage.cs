@@ -37,11 +37,12 @@ namespace EnhancedStreamChat.Models
                 this.Emotes = twitchMessage.Emotes;
             }
             this.SetupTwitchFeatureTags();
+            var text = TrimInvisibleSuffix(twitchMessage.Message);
             if (this.SystemMessageSetup()) {
-                this.SubMessage = twitchMessage.Message;
+                this.SubMessage = text;
             }
             else {
-                this.Message = twitchMessage.Message;
+                this.Message = text;
                 this.SubMessage = "";
             }
             this.Id = twitchMessage.Id;
@@ -54,6 +55,32 @@ namespace EnhancedStreamChat.Models
             Logger.Debug($"{this.SubMessage}");
 #endif
         }
+        /// <summary>
+        /// Twitch appends an invisible character (U+034F, or the U+E0000 tag space) to a message that repeats the
+        /// sender's previous one, to get past the duplicate message filter. The chat font has no glyph for it, so it
+        /// would render as '?'. Only the end is trimmed, so emote positions in the message stay valid.
+        /// </summary>
+        private static string TrimInvisibleSuffix(string message)
+        {
+            if (string.IsNullOrEmpty(message)) {
+                return message;
+            }
+            var end = message.Length;
+            while (end > 0) {
+                var c = message[end - 1];
+                if (c == '͏' || c == '​' || c == '‌' || c == '‍' || c == '⁠' || c == '﻿' || c == ' ') {
+                    end--;
+                }
+                else if (end >= 2 && c == '\uDC00' && message[end - 2] == '\uDB40') {
+                    end -= 2; // U+E0000 as a surrogate pair
+                }
+                else {
+                    break;
+                }
+            }
+            return end == message.Length ? message : message.Substring(0, end);
+        }
+
         public ESCChatMessage(string id, string message)
         {
             this.Id = id;

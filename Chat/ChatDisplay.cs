@@ -55,7 +55,13 @@ namespace EnhancedStreamChat.Chat
 
         public async Task InitializeAsync(CancellationToken token)
         {
+            var waitStart = DateTime.Now;
+            var warned = false;
             while (!this._fontManager.IsInitialized) {
+                if (!warned && DateTime.Now - waitStart > TimeSpan.FromSeconds(20)) {
+                    Logger.Error("Chat display: still waiting for fonts after 20s");
+                    warned = true;
+                }
                 await Task.Yield();
             }
             this.SetupScreens();
@@ -119,9 +125,15 @@ namespace EnhancedStreamChat.Chat
 
         public async Task OnTextMessageReceived(IESCChatMessage msg, DateTime dateTime)
         {
-            var main = await this._chatMessageBuilder.BuildMessage(msg, this._fontManager.FontInfo, BuildMessageTarget.Main);
-            var sub = await this._chatMessageBuilder.BuildMessage(msg, this._fontManager.FontInfo, BuildMessageTarget.Sub);
-            await MainThreadInvoker.Invoke(() => this.CreateMessage(msg, dateTime, main, sub));
+            // Callers fire and forget this task, so log failures here or they vanish silently.
+            try {
+                var main = await this._chatMessageBuilder.BuildMessage(msg, this._fontManager.FontInfo, BuildMessageTarget.Main);
+                var sub = await this._chatMessageBuilder.BuildMessage(msg, this._fontManager.FontInfo, BuildMessageTarget.Sub);
+                await MainThreadInvoker.Invoke(() => this.CreateMessage(msg, dateTime, main, sub));
+            }
+            catch (Exception e) {
+                Logger.Error(e);
+            }
         }
 
         public void LatePreRenderRebuildHandler(object sender, EventArgs e)
@@ -632,7 +644,10 @@ namespace EnhancedStreamChat.Chat
                         this._catCoreManager.OnUserUnbanned -= this.OnCatCoreManager_OnUserUnbanned;
                         this._catCoreManager.OnAutomaticRewardRedeemed -= this.OnCatCoreManager_OnAutomaticRewardRedeemed;
                         this._catCoreManager.OnCustomPowerUpRedeemed -= this.OnCatCoreManager_OnCustomPowerUpRedeemed;
-                        this.StopAllCoroutines();
+                        // On app quit Unity may already have destroyed this component before Zenject disposes it.
+                        if (this) {
+                            this.StopAllCoroutines();
+                        }
                         while (this._messages.TryDequeue(out var msg)) {
                             if (msg) {
                                 msg.RemoveReciver(this);

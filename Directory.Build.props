@@ -5,7 +5,7 @@
 		<ImportBSMTTargets>True</ImportBSMTTargets>
 		<BSMTProjectType>BSIPA</BSMTProjectType>
 		<!-- Target Beat Saber version. Kept here so CI (nicoco007/setup-beat-saber) can read it before the build target that parses manifest.json runs. -->
-		<GameVersion>1.46.0</GameVersion>
+		<GameVersion>1.47.0</GameVersion>
 	</PropertyGroup>
 	<!--
 		Dependencies used by the GitHub Actions build to download reference assemblies from BeatMods.

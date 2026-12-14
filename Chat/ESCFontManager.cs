@@ -64,7 +64,7 @@ namespace EnhancedStreamChat.Chat
         public IEnumerator CreateChatFont()
         {
             this.IsInitialized = false;
-            yield return new WaitWhile(() => BeatSaberUtils.TMPNoGlowFontShader == null);
+            yield return WaitUntilWithWarning(() => BeatSaberUtils.TMPNoGlowFontShader != null, "the TMP no-glow shader (BeatSaberUI.MainTextFont is still null)");
             if (this.MainFont != null) {
                 GameObject.Destroy(this.MainFont);
             }
@@ -90,6 +90,9 @@ namespace EnhancedStreamChat.Chat
             foreach (var filename in Directory.EnumerateFiles(MainFontPath, "*.assets", SearchOption.TopDirectoryOnly)) {
                 using (var fs = File.OpenRead(filename)) {
                     bundle = AssetBundle.LoadFromStream(fs);
+                }
+                if (bundle == null) {
+                    Logger.Error($"Font setup: font bundle '{Path.GetFileName(filename)}' could not be loaded");
                 }
                 if (bundle != null) {
                     break;
@@ -124,7 +127,7 @@ namespace EnhancedStreamChat.Chat
                 }
             }
             if (this.MainFont == null) {
-                yield return new WaitWhile(() => !FontManager.IsInitialized);
+                yield return WaitUntilWithWarning(() => FontManager.IsInitialized, "BSML FontManager to initialize");
                 if (FontManager.TryGetTMPFontByFamily(fontName, out asset)) {
                     asset.ReadFontAssetDefinition();
                     asset.material.shader = BeatSaberUtils.TMPNoGlowFontShader;
@@ -180,6 +183,7 @@ namespace EnhancedStreamChat.Chat
             if (this.MainFont != null) {
                 this.FontInfo = new EnhancedFontInfo(this.MainFont);
             }
+            Logger.Info($"Chat font: '{(this.MainFont != null ? this.MainFont.name : "<none>")}' with {this._fallbackFonts.Count} fallback font(s)");
             this.IsInitialized = true;
         }
 
@@ -230,6 +234,19 @@ namespace EnhancedStreamChat.Chat
                 Logger.Error($"Font setup: bundled font '{font.name}' could not be used, ignoring it");
                 Logger.Error(e);
                 return null;
+            }
+        }
+
+        private static IEnumerator WaitUntilWithWarning(Func<bool> condition, string waitingFor)
+        {
+            var startTime = Time.realtimeSinceStartup;
+            var warned = false;
+            while (!condition()) {
+                if (!warned && Time.realtimeSinceStartup - startTime > 15f) {
+                    Logger.Error($"Font setup: still waiting for {waitingFor} after 15s; chat will not appear until this completes");
+                    warned = true;
+                }
+                yield return null;
             }
         }
     }

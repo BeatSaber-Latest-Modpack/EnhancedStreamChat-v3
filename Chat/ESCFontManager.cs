@@ -38,9 +38,7 @@ namespace EnhancedStreamChat.Chat
                 if (!this._mainFont) {
                     return null;
                 }
-                if (this._mainFont.material.shader != BeatSaberUtils.TMPNoGlowFontShader) {
-                    this._mainFont.material.shader = BeatSaberUtils.TMPNoGlowFontShader;
-                }
+                SetNoGlowShader(this._mainFont);
                 return this._mainFont;
             }
             private set => this._mainFont = value;
@@ -52,9 +50,7 @@ namespace EnhancedStreamChat.Chat
             get
             {
                 foreach (var font in this._fallbackFonts) {
-                    if (font.material.shader != BeatSaberUtils.TMPNoGlowFontShader) {
-                        font.material.shader = BeatSaberUtils.TMPNoGlowFontShader;
-                    }
+                    SetNoGlowShader(font);
                 }
                 return this._fallbackFonts;
             }
@@ -101,13 +97,13 @@ namespace EnhancedStreamChat.Chat
             }
             if (bundle != null) {
                 foreach (var bundleItem in bundle.GetAllAssetNames()) {
-                    asset = bundle.LoadAsset<TMP_FontAsset>(Path.GetFileNameWithoutExtension(bundleItem));
+                    asset = PrepareBundledFont(bundle.LoadAsset<TMP_FontAsset>(Path.GetFileNameWithoutExtension(bundleItem)));
                     if (asset != null) {
                         this.MainFont = asset;
-                        bundle.Unload(false);
                         break;
                     }
                 }
+                bundle.Unload(false);
             }
             if (this.MainFont == null) {
                 foreach (var fontFile in Directory.EnumerateFiles(FontPath, "*", SearchOption.TopDirectoryOnly)) {
@@ -151,7 +147,7 @@ namespace EnhancedStreamChat.Chat
                     continue;
                 }
                 foreach (var bundleItem in bundle.GetAllAssetNames()) {
-                    asset = bundle.LoadAsset<TMP_FontAsset>(Path.GetFileNameWithoutExtension(bundleItem));
+                    asset = PrepareBundledFont(bundle.LoadAsset<TMP_FontAsset>(Path.GetFileNameWithoutExtension(bundleItem)));
                     if (asset != null) {
                         this._fallbackFonts.Add(asset);
                     }
@@ -173,6 +169,56 @@ namespace EnhancedStreamChat.Chat
                 this.FontInfo = new EnhancedFontInfo(this.MainFont);
             }
             this.IsInitialized = true;
+        }
+
+        private static void SetNoGlowShader(TMP_FontAsset font)
+        {
+            var shader = BeatSaberUtils.TMPNoGlowFontShader;
+            if (font == null || font.material == null || shader == null) {
+                return;
+            }
+            if (font.material.shader != shader) {
+                font.material.shader = shader;
+            }
+        }
+
+        /// <summary>
+        /// Font assets in the bundles were built with an older TextMeshPro. Since Unity 6 (Beat Saber 1.46) their
+        /// material reference does not deserialize anymore, so rebuild it from the atlas texture. Returns null when the
+        /// asset is unusable, so the caller falls back to another font instead of failing the whole font setup.
+        /// </summary>
+        private static TMP_FontAsset PrepareBundledFont(TMP_FontAsset font)
+        {
+            if (font == null) {
+                return null;
+            }
+            try {
+                if (font.material == null) {
+                    var atlas = font.atlasTexture;
+                    if (atlas == null) {
+                        Logger.Error($"Font setup: bundled font '{font.name}' has neither a material nor an atlas texture, ignoring it");
+                        return null;
+                    }
+                    var material = new Material(BeatSaberUtils.TMPNoGlowFontShader);
+                    material.SetTexture(ShaderUtilities.ID_MainTex, atlas);
+                    material.SetFloat(ShaderUtilities.ID_TextureWidth, font.atlasWidth);
+                    material.SetFloat(ShaderUtilities.ID_TextureHeight, font.atlasHeight);
+                    material.SetFloat(ShaderUtilities.ID_GradientScale, font.atlasPadding + 1);
+                    font.material = material;
+                }
+                font.ReadFontAssetDefinition();
+                var characterCount = font.characterLookupTable?.Count ?? 0;
+                if (characterCount == 0) {
+                    Logger.Error($"Font setup: bundled font '{font.name}' has no characters, ignoring it");
+                    return null;
+                }
+                return font;
+            }
+            catch (Exception e) {
+                Logger.Error($"Font setup: bundled font '{font.name}' could not be used, ignoring it");
+                Logger.Error(e);
+                return null;
+            }
         }
     }
 }

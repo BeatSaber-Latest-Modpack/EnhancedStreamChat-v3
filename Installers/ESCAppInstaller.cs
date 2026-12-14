@@ -47,13 +47,29 @@ namespace EnhancedStreamChat.Installers
 
         private EnhancedTextMeshProUGUI CreateText(DiContainer container)
         {
-            var result = Object.Instantiate(this._enhancedTextMeshProUGUI).GetComponent<EnhancedTextMeshProUGUI>();
+            var copy = Object.Instantiate(this._enhancedTextMeshProUGUI);
+            var result = copy.GetComponent<EnhancedTextMeshProUGUI>();
             result.Constract(container.Resolve<EnhancedImage.Pool>(), container.Resolve<ESCFontManager>());
+            copy.SetActive(true);
             return result;
         }
 
+        /// <summary>
+        /// The text template is kept inactive so TextMeshPro's Awake never runs on it: this installer is constructed before
+        /// any default font is registered, and an active template logged "The LiberationSans SDF Font Asset was not found".
+        /// Copies are activated in <see cref="CreateText"/>.
+        /// </summary>
+        private static GameObject CreateInactiveTextTemplate()
+        {
+            var template = new GameObject(nameof(EnhancedTextMeshProUGUI));
+            template.SetActive(false);
+            _ = template.AddComponent<RectTransform>();
+            _ = template.AddComponent<EnhancedTextMeshProUGUI>();
+            return template;
+        }
+
         private readonly GameObject _image = new GameObject(nameof(EnhancedImage), typeof(RectTransform), typeof(AnimationStateUpdater), typeof(EnhancedImage));
-        private readonly GameObject _enhancedTextMeshProUGUI = new GameObject(nameof(EnhancedTextMeshProUGUI), typeof(RectTransform), typeof(EnhancedTextMeshProUGUI));
+        private readonly GameObject _enhancedTextMeshProUGUI = CreateInactiveTextTemplate();
         private readonly GameObject _enhancedTextMeshProUGUIWithBackground = new GameObject(nameof(EnhancedTextMeshProUGUIWithBackground), typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter), typeof(ImageView), typeof(EnhancedTextMeshProUGUIWithBackground));
     }
 }

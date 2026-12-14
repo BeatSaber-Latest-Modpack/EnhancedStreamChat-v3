@@ -644,7 +644,10 @@ namespace EnhancedStreamChat.Chat
                         this._catCoreManager.OnUserUnbanned -= this.OnCatCoreManager_OnUserUnbanned;
                         this._catCoreManager.OnAutomaticRewardRedeemed -= this.OnCatCoreManager_OnAutomaticRewardRedeemed;
                         this._catCoreManager.OnCustomPowerUpRedeemed -= this.OnCatCoreManager_OnCustomPowerUpRedeemed;
-                        this.StopAllCoroutines();
+                        // On app quit Unity may already have destroyed this component before Zenject disposes it.
+                        if (this) {
+                            this.StopAllCoroutines();
+                        }
                         while (this._messages.TryDequeue(out var msg)) {
                             if (msg) {
                                 msg.RemoveReciver(this);

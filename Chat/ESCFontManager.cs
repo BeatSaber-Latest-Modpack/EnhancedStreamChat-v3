@@ -133,9 +133,14 @@ namespace EnhancedStreamChat.Chat
                 else {
                     Logger.Error($"Could not find font {fontName}! Falling back to Segoe UI");
                     fontName = "Segoe UI";
-                    _ = FontManager.TryGetTMPFontByFamily(fontName, out asset);
-                    asset.ReadFontAssetDefinition();
-                    this.MainFont = asset;
+                    if (FontManager.TryGetTMPFontByFamily(fontName, out asset)) {
+                        asset.ReadFontAssetDefinition();
+                        this.MainFont = asset;
+                    }
+                    else {
+                        Logger.Error("Could not find Segoe UI either, using the game's UI font");
+                        this.MainFont = BeatSaberUI.MainTextFont;
+                    }
                 }
             }
             this._fallbackFonts.Clear();
@@ -158,12 +163,19 @@ namespace EnhancedStreamChat.Chat
                 if (Path.GetFileNameWithoutExtension(osFontPath).ToLower() != "meiryo") {
                     continue;
                 }
-                var meiryo = new Font(osFontPath)
-                {
-                    name = Path.GetFileNameWithoutExtension(osFontPath)
-                };
-                asset = TMP_FontAsset.CreateFontAsset(meiryo);
-                this._fallbackFonts.Add(asset);
+                try {
+                    var meiryo = new Font(osFontPath)
+                    {
+                        name = Path.GetFileNameWithoutExtension(osFontPath)
+                    };
+                    asset = TMP_FontAsset.CreateFontAsset(meiryo);
+                    if (asset != null) {
+                        this._fallbackFonts.Add(asset);
+                    }
+                }
+                catch (Exception e) {
+                    Logger.Error(e);
+                }
             }
             if (this.MainFont != null) {
                 this.FontInfo = new EnhancedFontInfo(this.MainFont);
